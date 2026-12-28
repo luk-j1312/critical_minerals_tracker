@@ -1,0 +1,30 @@
+import pandas as pd
+CHINA=156
+AGGREGATES={97} #EU total, would double count members
+
+def to_frame(rows,mineral,year):
+    out=[{"mineral":mineral,"year":year,"reporter":int(r["reporterCode"]),"value":float(r.get("primaryValue") or 0)}
+        for r in rows if int(r["reporterCode"]) not in AGGREGATES]
+    return pd.DataFrame(out,columns=["mineral","year","reporter","value"])
+
+def shares(df):
+    #each reporter's share of export value per mineral-year
+    g=df[df["value"]>0].groupby(["mineral","year","reporter"],as_index=False)["value"].sum()
+    g["share"]=g["value"]/g.groupby(["mineral","year"])["value"].transform("sum")
+    return g
+
+def summarize(df):
+    #one row per mineral-year. HHI on 0-10000 scale from export value shares
+    out=[]
+    df=df[df["value"]>0]
+    for (m,y),g in df.groupby(["mineral","year"]):
+        by=g.groupby("reporter")["value"].sum().sort_values(ascending=False)
+        share=by/by.sum()
+        out.append({"mineral":m,"year":y,"hhi":((share*100)**2).sum(),"top1":int(by.index[0]),
+            "top1_share":share.iloc[0],"top3_share":share.iloc[:3].sum(),
+            "china_share":share.get(CHINA,0.0),"world_usd":by.sum(),"n_reporters":len(by)})
+    res=pd.DataFrame(out)
+    if res.empty: return res
+    #flag years where lots of countries haven't reported yet
+    res["incomplete"]=res["n_reporters"]<0.8*res.groupby("mineral")["n_reporters"].transform("max")
+    return res

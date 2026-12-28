@@ -1,0 +1,7 @@
+data/cache/
+data/usgs/*
+!data/usgs/MCS2026_Commodities_Data.csv
+output/
+__pycache__/
+.env
+.streamlit/secrets.toml

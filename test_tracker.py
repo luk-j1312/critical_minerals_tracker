@@ -1,0 +1,30 @@
+import unittest
+from analyze import to_frame,summarize,shares
+
+def rows(d): return [{"reporterCode":k,"primaryValue":v} for k,v in d.items()]
+
+class T(unittest.TestCase):
+    def test_monopoly(self):
+        r=summarize(to_frame(rows({156:100}),"x",2023))
+        self.assertAlmostEqual(r.hhi[0],10000)
+        self.assertAlmostEqual(r.china_share[0],1)
+    def test_two_equal_and_eu_dropped(self):
+        r=summarize(to_frame(rows({36:50,152:50,97:999}),"x",2023))
+        self.assertAlmostEqual(r.hhi[0],5000)
+        self.assertEqual(r.china_share[0],0)
+    def test_multi_code_sums_by_country(self):
+        r=summarize(to_frame(rows({156:30})+rows({156:30,36:40}),"x",2023))
+        self.assertAlmostEqual(r.top1_share[0],0.6)
+    def test_incomplete_flag(self):
+        import pandas as pd
+        df=pd.concat([to_frame(rows({i:1 for i in range(100,110)}),"x",2023),to_frame(rows({100:1}),"x",2024)])
+        self.assertEqual(list(summarize(df).incomplete),[False,True])
+    def test_shares(self):
+        r=shares(to_frame(rows({156:30})+rows({156:30,36:40}),"x",2023))
+        self.assertEqual(list(r.reporter),[36,156])
+        self.assertAlmostEqual(r.share[0],0.4)
+        self.assertAlmostEqual(r.share[1],0.6)
+    def test_empty(self):
+        self.assertTrue(summarize(to_frame([],"x",2023)).empty)
+
+if __name__=="__main__": unittest.main()
