@@ -16,6 +16,9 @@ class T(unittest.TestCase):
         self.assertEqual(missing,["USA"])
     def test_hhi_skips_other(self):
         self.assertAlmostEqual(hhi(producers(D,"antimony_unwrought")[0]),2500+900)
+    def test_lower_bound_total(self):
+        d=pd.DataFrame([row("China","50"),row("World total",">200","Mine production: rounded")])
+        self.assertAlmostEqual(producers(d,"antimony_unwrought")[0].share.iloc[0],0.25)
     def test_unmapped(self):
         self.assertTrue(producers(D,"permanent_magnets")[0].empty)
 

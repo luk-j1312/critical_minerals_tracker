@@ -10,7 +10,11 @@ from analyze import CHINA
 import usgs
 from trade import routes,supply,dependence,disrupt,import_shares
 OUT=Path(__file__).parent/"output"
-BLUE,ORANGE="#2a78d6","#eb6834"
+#rough flag colours. anything not listed is grey, names are always shown so colour is never the only clue
+COLORS={"China":"#d62728","USA":"#1f4fd1","Brazil":"#2ca02c","Australia":"#e6a800","Russia":"#7b3fb3","Canada":"#e0559a",
+    "Chile":"#f07020","Indonesia":"#8c564b","DR Congo":"#17a2b8","South Africa":"#808000","Japan":"#ff8a80","South Korea":"#5fa8f5",
+    "India":"#ffb347","Peru":"#a05195","Germany":"#333333","Mexico":"#006d4f","Other Asia (mostly Taiwan)":"#00b8a0"}
+GREY="#a0a4aa"
 SHORT={156:"China",842:"USA",410:"South Korea",490:"Other Asia (mostly Taiwan)",344:"Hong Kong",180:"DR Congo",643:"Russia",
     834:"Tanzania",704:"Vietnam",68:"Bolivia",826:"United Kingdom",757:"Switzerland",699:"India",251:"France",579:"Norway",418:"Laos"}
 
@@ -24,6 +28,7 @@ def read(name): return load(name,(OUT/name).stat().st_mtime) if (OUT/name).exist
 @st.cache_data
 def countries():
     path=CACHE/"partners.json"
+    CACHE.mkdir(parents=True,exist_ok=True)
     if not path.exists():
         res=get_json("https://comtradeapi.un.org/files/v1/app/reference/partnerAreas.json")
         path.write_text(json.dumps(res))
@@ -38,13 +43,18 @@ def countries():
 
 def name(c): return NAMES.get(c,f"code {c}")
 
+def color(c): return COLORS.get(c,GREY)
+
+def shade(fig,years):
+    for yy in years: fig.add_vrect(x0=yy-0.5,x1=yy+0.5,fillcolor="#999",opacity=0.15,line_width=0,annotation_text="incomplete")
+
 def flag(bad,y):
     if bad: st.warning(f"{y} is an incomplete reporting year. Missing countries are absent, not zero, so shares can be off.",icon=":material/warning:")
 
 def bars(d,col,title,fmt=".1%"):
-    #ranked, named, China picked out in orange (the name says so too)
+    #ranked and named, coloured by country
     d=d.head(12).iloc[::-1]
-    fig=go.Figure(go.Bar(x=d[col],y=d["country"],orientation="h",marker_color=[ORANGE if c=="China" else BLUE for c in d["country"]],
+    fig=go.Figure(go.Bar(x=d[col],y=d["country"],orientation="h",marker_color=[color(c) for c in d["country"]],
         text=[format(v,fmt) for v in d[col]],textposition="outside",cliponaxis=False,hovertemplate="%{y}: %{text}<extra></extra>"))
     fig.update_layout(title=title,height=480,margin=dict(l=0,r=50,t=40,b=0),xaxis=dict(visible=False))
     st.plotly_chart(fig,alt=title)
@@ -77,13 +87,32 @@ if trade is not None:
     n=supply(tm).groupby("year").size()
     bad_m=bool(n.get(y,0)<0.8*n.max()) if len(n) else False
 
-tab_map,tab_route,tab_china,tab_cut,tab_prod,tab_heat,tab_cover=st.tabs(["World map","Trade routes","China dependence","Disruption","Production vs exports","Concentration","Coverage"])
+tab_over,tab_map,tab_route,tab_china,tab_cut,tab_prod,tab_heat,tab_cover=st.tabs(["Overview","World map","Trade routes","China dependence","Disruption","Production vs exports","All minerals","Data coverage"])
 
 def need_trade():
     if t is None: st.info("Run python pull_trade.py to get country-to-country data.")
     elif t.empty: st.warning("No complete country-to-country data for this mineral and year, see Coverage.")
     else: return False
     return True
+
+with tab_over:
+    d=shares[shares["mineral"]==m].assign(country=lambda d:d["reporter"].map(name))
+    s=summary[summary["mineral"]==m].set_index("year")
+    flag(bad_x,y)
+    now=s.loc[y]
+    first=s[~s["incomplete"]].index.min()
+    #change since the first complete year, only when there is an earlier one to compare to
+    old=s.loc[first] if pd.notna(first) and first<y else None
+    a,b,c=st.columns(3)
+    a.metric(f"Top exporter: {name(now['top1'])}",f"{now['top1_share']:.0%}")
+    b.metric("China's export share",f"{now['china_share']:.0%}",None if old is None else f"{(now['china_share']-old['china_share'])*100:+.0f} points since {first}",delta_color="off")
+    c.metric("Concentration (HHI)",f"{now['hhi']:,.0f}",None if old is None else f"{now['hhi']-old['hhi']:+,.0f} since {first}",delta_color="off")
+    top=list(d[d["year"]==y].nlargest(5,"share")["country"])
+    fig=px.line(d[d["country"].isin(top)].sort_values("year"),x="year",y="share",color="country",markers=True,
+        color_discrete_map={k:color(k) for k in top},category_orders={"country":top})
+    shade(fig,s[s["incomplete"]].index)
+    fig.update_layout(title=f"Export share over time, top 5 exporters of {y}",height=420,yaxis=dict(tickformat=".0%",title="export share",rangemode="tozero"),xaxis=dict(dtick=1))
+    st.plotly_chart(fig,alt=f"Export share over time for {label(m)}")
 
 with tab_map:
     side=st.segmented_control("Show",["Exporters","Importers"],default="Exporters") or "Exporters"
@@ -102,7 +131,7 @@ with tab_map:
                 color_continuous_scale="Blues",range_color=(0,g["share"].max()),projection="natural earth")
             top=g.head(6)
             fig.add_trace(go.Scattergeo(locations=top["iso3"],text=[f"<b>{c}</b> {s:.0%}" for c,s in zip(top["country"],top["share"])],
-                mode="markers+text",textposition="top center",marker=dict(size=6,color=ORANGE),textfont=dict(color="#111",size=13),hoverinfo="skip",showlegend=False))
+                mode="markers+text",textposition="top center",marker=dict(size=9,color=[color(c) for c in top["country"]]),textfont=dict(color="#111",size=13),hoverinfo="skip",showlegend=False))
             fig.update_geos(showcountries=True,countrycolor="#999",showland=True,landcolor="#eee")
             fig.update_layout(height=480,margin=dict(l=0,r=0,t=10,b=0),coloraxis_colorbar=dict(title=word,tickformat=".0%",orientation="h",y=-0.1))
             st.plotly_chart(fig,alt=f"World map of {word} for {label(m)} in {y}")
@@ -118,15 +147,15 @@ with tab_route:
         fig=go.Figure()
         for row in top.itertuples():
             fig.add_trace(go.Scattergeo(locations=[ISO.get(row.exporter),ISO.get(row.importer)],mode="lines+markers+text",text=[row.a,row.b],
-                textposition="top center",line=dict(width=1+9*row.value/top["value"].max(),color=ORANGE if row.exporter==CHINA else BLUE),
+                textposition="top center",line=dict(width=1+9*row.value/top["value"].max(),color=color(row.a)),
                 opacity=0.7,marker=dict(size=5,color="#333"),hovertemplate=f"{row.a} to {row.b}: ${row.value/1e6:,.1f}m<extra></extra>",showlegend=False))
         fig.update_geos(projection_type="natural earth",showcountries=True,countrycolor="#bbb",showland=True,landcolor="#f2f2f2")
-        fig.update_layout(title=f"Largest routes, {y}. Orange = from China. Thicker = more value",height=520,margin=dict(l=0,r=0,t=40,b=0))
+        fig.update_layout(title=f"Largest routes, {y}. Coloured by exporter. Thicker = more value",height=520,margin=dict(l=0,r=0,t=40,b=0))
         st.plotly_chart(fig,alt="Map of the largest trade routes")
         #exporters on the left, importers on the right, so a country can be on both sides
         a,b=list(dict.fromkeys(top["a"])),list(dict.fromkeys(top["b"]))
-        fig=go.Figure(go.Sankey(node=dict(label=a+b,pad=14,color=[ORANGE if c=="China" else BLUE for c in a+b]),
-            link=dict(source=[a.index(v) for v in top["a"]],target=[len(a)+b.index(v) for v in top["b"]],value=top["value"])))
+        fig=go.Figure(go.Sankey(node=dict(label=a+b,pad=14,color=[color(c) for c in a+b]),
+            link=dict(source=[a.index(v) for v in top["a"]],target=[len(a)+b.index(v) for v in top["b"]],value=top["value"],color=["rgba({},{},{},0.4)".format(*bytes.fromhex(color(v)[1:])) for v in top["a"]])))
         fig.update_layout(title=f"Exporter to importer, {y}: {top['value'].sum()/r['value'].sum():.0%} of reported route value",height=560,font=dict(size=13))
         st.plotly_chart(fig,alt="Sankey of top exporters to importers")
         st.caption("Routes are as reported by the importer. Exporters' own figures often differ.")
@@ -137,10 +166,9 @@ with tab_china:
         big=d[d["year"]==y].sort_values("total",ascending=False).head(12)
         flag(bad_m,y)
         pick=st.multiselect("Importers",sorted(d["country"].unique()),default=list(big["country"].head(5)))
-        fig=px.line(d[d["country"].isin(pick)].sort_values("year"),x="year",y="share",color="country",markers=True)
+        fig=px.line(d[d["country"].isin(pick)].sort_values("year"),x="year",y="share",color="country",markers=True,color_discrete_map={k:color(k) for k in pick})
         full_n=supply(tm).groupby("year").size()
-        for yy in full_n[full_n<0.8*full_n.max()].index:
-            fig.add_vrect(x0=yy-0.5,x1=yy+0.5,fillcolor="#999",opacity=0.15,line_width=0,annotation_text="incomplete")
+        shade(fig,full_n[full_n<0.8*full_n.max()].index)
         fig.update_layout(title="China's share of each importer's imports",height=420,yaxis=dict(tickformat=".0%",title="share from China",rangemode="tozero"),xaxis=dict(dtick=1))
         st.plotly_chart(fig,alt="China share of imports over time")
         bars(big.sort_values("share",ascending=False),"share",f"Share from China, 12 largest importers, {y}")
@@ -180,6 +208,9 @@ with tab_prod:
                     bars(x.sort_values("share",ascending=False).assign(country=x["reporter"].map(name)),"share",f"Share of world exports, {yr}")
                 else: st.warning("No complete export data for that year.")
             note="USGS Mineral Commodity Summaries 2026. 2025 figures are estimates. Production is in tonnes, exports in USD, and the traded product is often a later processing stage than the mine."
+            if p["country"].eq("Other countries").any(): note+=" HHI leaves out 'Other countries', so it is a slight underestimate."
+            if res_view and u[u["MCS chapter"].eq(usgs.MAP[m][0])&u["Statistics_detail"].str.startswith("Reserves",na=False)&u["Country"].eq("World total")]["Value"].str.startswith(">").any():
+                note+=" The world reserve total is a lower bound, so these shares and HHI are upper estimates."
             if missing: note+=f" No figure for: {', '.join(missing)}."
             st.caption(note)
 

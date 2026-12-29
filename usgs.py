@@ -14,7 +14,7 @@ NAMES={"Burma":"Myanmar","Congo (Kinshasa)":"DR Congo","Korea, Republic of":"Sou
 
 def load(): return pd.read_csv(PATH,encoding="cp1252",dtype=str)
 
-def number(s): return pd.to_numeric(s.str.replace(",","").str.replace("—","0"),errors="coerce")
+def number(s): return pd.to_numeric(s.str.replace(",","").str.lstrip(">").str.replace("—","0"),errors="coerce")
 
 def producers(d,mineral,year=2024,reserves=False):
     #country shares of the USGS world total. withheld values stay out of the named rows but are inside the total

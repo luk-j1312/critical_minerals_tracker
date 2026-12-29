@@ -5,7 +5,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from minerals import MINERALS
-from fetch import fetch_exports,reporter_names
+from fetch import fetch_exports,reporter_names,CAP
 from analyze import to_frame,summarize
 OUT=Path(__file__).parent/"output"
 
@@ -18,10 +18,14 @@ def collect(minerals,years,demo):
                 frames.append(to_frame(demo_rows(m,y),m,y))
                 continue
             #all codes in a group or none, a partial group would give a fake HHI
-            try: rows=[r for c in MINERALS[m]["codes"] for r in fetch_exports(c,y)]
+            try: got=[fetch_exports(c,y) for c in MINERALS[m]["codes"]]
             except Exception as e:
                 print(f"  skipped: {e}")
                 continue
+            if not all(0<len(g)<CAP for g in got):
+                print("  skipped: a code came back empty or cut off")
+                continue
+            rows=[r for g in got for r in g]
             frames.append(to_frame(rows,m,y))
     frames=[f for f in frames if not f.empty]
     return pd.concat(frames,ignore_index=True) if frames else pd.DataFrame()
