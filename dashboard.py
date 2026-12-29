@@ -136,6 +136,15 @@ with tab_over:
     fig.update_layout(title=f"Export share over time, top 5 exporters of {y}",height=420,yaxis=dict(tickformat=".0%",title="export share",rangemode="tozero"),xaxis=dict(dtick=1))
     st.plotly_chart(fig,alt=f"Export share over time for {label(m)}")
     event_key(m)
+    st.subheader("Caveats")
+    late=[str(k) for k in s[s["incomplete"]].index]
+    st.markdown(f"""
+- **Incomplete years for this mineral:** {", ".join(late) or "none flagged"}. The flag is a rough rule (under 80% of the most reporters in any year), so an unflagged year can still have gaps.
+- **Trade, not production:** shares are of export or import value in USD. Domestic use is invisible, re-exports and transit hubs are included, and price swings move shares.
+- **Missing is not zero:** a country that didn't report simply drops out, which can push other countries' shares up.
+- **Basket codes:** minerals marked (basket) include other materials.
+- **Codes and events:** the HS codes and policy event dates haven't been checked against official sources. An event next to a change doesn't show it caused it.
+""")
 
 with tab_map:
     side=st.segmented_control("Show",["Exporters","Importers"],default="Exporters") or "Exporters"
