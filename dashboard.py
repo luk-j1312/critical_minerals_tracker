@@ -48,6 +48,14 @@ def color(c): return COLORS.get(c) or "#"+hashlib.md5(c.encode()).hexdigest()[:6
 def shade(fig,years):
     for yy in years: fig.add_vrect(x0=yy-0.5,x1=yy+0.5,fillcolor="#999",opacity=0.15,line_width=0,annotation_text="incomplete")
 
+def dark(fig):
+    #dark plot area so the lines stand out. pale marker outline keeps the navy ones visible
+    fig.update_layout(plot_bgcolor="#111418")
+    fig.update_xaxes(gridcolor="#4a4f57")
+    fig.update_yaxes(gridcolor="#4a4f57",zerolinecolor="#777")
+    fig.update_traces(line_width=3,marker=dict(size=8,line=dict(color="#ddd",width=1)))
+    fig.update_annotations(font_color="#ddd")
+
 def flag(bad,y):
     if bad: st.warning(f"{y} is an incomplete reporting year. Missing countries are absent, not zero, so shares can be off.",icon=":material/warning:")
 
@@ -111,7 +119,7 @@ with tab_over:
     fig=px.line(d[d["country"].isin(top)].sort_values("year"),x="year",y="share",color="country",markers=True,
         color_discrete_map={k:color(k) for k in top},category_orders={"country":top})
     shade(fig,s[s["incomplete"]].index)
-    fig.update_layout(plot_bgcolor="#cfd4da")
+    dark(fig)
     fig.update_layout(title=f"Export share over time, top 5 exporters of {y}",height=420,yaxis=dict(tickformat=".0%",title="export share",rangemode="tozero"),xaxis=dict(dtick=1))
     st.plotly_chart(fig,alt=f"Export share over time for {label(m)}")
 
@@ -170,7 +178,7 @@ with tab_china:
         fig=px.line(d[d["country"].isin(pick)].sort_values("year"),x="year",y="share",color="country",markers=True,color_discrete_map={k:color(k) for k in pick})
         full_n=supply(tm).groupby("year").size()
         shade(fig,full_n[full_n<0.8*full_n.max()].index)
-        fig.update_layout(plot_bgcolor="#cfd4da")
+        dark(fig)
         fig.update_layout(title="China's share of each importer's imports",height=420,yaxis=dict(tickformat=".0%",title="share from China",rangemode="tozero"),xaxis=dict(dtick=1))
         st.plotly_chart(fig,alt="China share of imports over time")
         bars(big.sort_values("share",ascending=False),"share",f"Share from China, 12 largest importers, {y}")
