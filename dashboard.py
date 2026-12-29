@@ -156,7 +156,7 @@ with tab_route:
         fig=go.Figure()
         for row in top.itertuples():
             fig.add_trace(go.Scattergeo(locations=[ISO.get(row.exporter),ISO.get(row.importer)],mode="lines+markers+text",text=[row.a,row.b],
-                textposition="top center",line=dict(width=1+9*row.value/top["value"].max(),color=color(row.a)),
+                textposition="top center",textfont=dict(color="#000",size=13),line=dict(width=1+9*row.value/top["value"].max(),color=color(row.a)),
                 opacity=0.7,marker=dict(size=5,color="#333"),hovertemplate=f"{row.a} to {row.b}: ${row.value/1e6:,.1f}m<extra></extra>",showlegend=False))
         fig.update_geos(projection_type="natural earth",showcountries=True,countrycolor="#bbb",showland=True,landcolor="#cfd4da")
         fig.update_layout(title=f"Largest routes, {y}. Coloured by exporter. Thicker = more value",height=520,margin=dict(l=0,r=0,t=40,b=0))
