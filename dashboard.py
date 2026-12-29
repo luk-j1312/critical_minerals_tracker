@@ -1,5 +1,5 @@
 from pathlib import Path
-import json
+import json,hashlib
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -10,13 +10,13 @@ from analyze import CHINA
 import usgs
 from trade import routes,supply,dependence,disrupt,import_shares
 OUT=Path(__file__).parent/"output"
-#rough flag colours. anything not listed is grey, names are always shown so colour is never the only clue
-COLORS={"China":"#d62728","USA":"#1f4fd1","Brazil":"#2ca02c","Australia":"#e6a800","Russia":"#7b3fb3","Canada":"#e0559a",
-    "Chile":"#f07020","Indonesia":"#8c564b","DR Congo":"#17a2b8","South Africa":"#808000","Japan":"#ff8a80","South Korea":"#5fa8f5",
-    "India":"#ffb347","Peru":"#a05195","Germany":"#333333","Mexico":"#006d4f","Other Asia (mostly Taiwan)":"#00b8a0"}
-GREY="#a0a4aa"
 SHORT={156:"China",842:"USA",410:"South Korea",490:"Other Asia (mostly Taiwan)",344:"Hong Kong",180:"DR Congo",643:"Russia",
-    834:"Tanzania",704:"Vietnam",68:"Bolivia",826:"United Kingdom",757:"Switzerland",699:"India",251:"France",579:"Norway",418:"Laos"}
+    834:"Tanzania",704:"Vietnam",68:"Bolivia",826:"United Kingdom",757:"Switzerland",699:"India",251:"France",579:"Norway",418:"Laos",408:"North Korea"}
+#picked colours, everyone else gets a random one that stays the same between runs
+COLORS={"China":"#d62728","USA":"#1f4fd1","Japan":"#ffffff","Russia":"#001f5b","Germany":"#e6b800","India":"#7b4a21",
+    "South Korea":"#8ecdf7","Poland":"#909090","Türkiye":"#8b0000","United Kingdom":"#0077a8","Austria":"#ff7f7f",
+    "Australia":"#ff8c00","Other Asia (mostly Taiwan)":"#90e090","Brazil":"#0b5d1e","North Korea":"#05082b"}
+EDGE="#555" #outline so white and pale colours still show
 
 def label(m): return m.replace("_"," ").capitalize()+(" (basket)" if MINERALS[m]["basket"] else "")
 
@@ -43,7 +43,7 @@ def countries():
 
 def name(c): return NAMES.get(c,f"code {c}")
 
-def color(c): return COLORS.get(c,GREY)
+def color(c): return COLORS.get(c) or "#"+hashlib.md5(c.encode()).hexdigest()[:6]
 
 def shade(fig,years):
     for yy in years: fig.add_vrect(x0=yy-0.5,x1=yy+0.5,fillcolor="#999",opacity=0.15,line_width=0,annotation_text="incomplete")
@@ -54,7 +54,7 @@ def flag(bad,y):
 def bars(d,col,title,fmt=".1%"):
     #ranked and named, coloured by country
     d=d.head(12).iloc[::-1]
-    fig=go.Figure(go.Bar(x=d[col],y=d["country"],orientation="h",marker_color=[color(c) for c in d["country"]],
+    fig=go.Figure(go.Bar(x=d[col],y=d["country"],orientation="h",marker=dict(color=[color(c) for c in d["country"]],line=dict(color=EDGE,width=1)),
         text=[format(v,fmt) for v in d[col]],textposition="outside",cliponaxis=False,hovertemplate="%{y}: %{text}<extra></extra>"))
     fig.update_layout(title=title,height=480,margin=dict(l=0,r=50,t=40,b=0),xaxis=dict(visible=False))
     st.plotly_chart(fig,alt=title)
@@ -111,6 +111,7 @@ with tab_over:
     fig=px.line(d[d["country"].isin(top)].sort_values("year"),x="year",y="share",color="country",markers=True,
         color_discrete_map={k:color(k) for k in top},category_orders={"country":top})
     shade(fig,s[s["incomplete"]].index)
+    fig.update_layout(plot_bgcolor="#cfd4da")
     fig.update_layout(title=f"Export share over time, top 5 exporters of {y}",height=420,yaxis=dict(tickformat=".0%",title="export share",rangemode="tozero"),xaxis=dict(dtick=1))
     st.plotly_chart(fig,alt=f"Export share over time for {label(m)}")
 
@@ -131,7 +132,7 @@ with tab_map:
                 color_continuous_scale="Blues",range_color=(0,g["share"].max()),projection="natural earth")
             top=g.head(6)
             fig.add_trace(go.Scattergeo(locations=top["iso3"],text=[f"<b>{c}</b> {s:.0%}" for c,s in zip(top["country"],top["share"])],
-                mode="markers+text",textposition="top center",marker=dict(size=9,color=[color(c) for c in top["country"]]),textfont=dict(color="#111",size=13),hoverinfo="skip",showlegend=False))
+                mode="markers+text",textposition="top center",marker=dict(size=9,color=[color(c) for c in top["country"]],line=dict(color=EDGE,width=1)),textfont=dict(color="#111",size=13),hoverinfo="skip",showlegend=False))
             fig.update_geos(showcountries=True,countrycolor="#999",showland=True,landcolor="#eee")
             fig.update_layout(height=480,margin=dict(l=0,r=0,t=10,b=0),coloraxis_colorbar=dict(title=word,tickformat=".0%",orientation="h",y=-0.1))
             st.plotly_chart(fig,alt=f"World map of {word} for {label(m)} in {y}")
@@ -149,13 +150,13 @@ with tab_route:
             fig.add_trace(go.Scattergeo(locations=[ISO.get(row.exporter),ISO.get(row.importer)],mode="lines+markers+text",text=[row.a,row.b],
                 textposition="top center",line=dict(width=1+9*row.value/top["value"].max(),color=color(row.a)),
                 opacity=0.7,marker=dict(size=5,color="#333"),hovertemplate=f"{row.a} to {row.b}: ${row.value/1e6:,.1f}m<extra></extra>",showlegend=False))
-        fig.update_geos(projection_type="natural earth",showcountries=True,countrycolor="#bbb",showland=True,landcolor="#f2f2f2")
+        fig.update_geos(projection_type="natural earth",showcountries=True,countrycolor="#bbb",showland=True,landcolor="#cfd4da")
         fig.update_layout(title=f"Largest routes, {y}. Coloured by exporter. Thicker = more value",height=520,margin=dict(l=0,r=0,t=40,b=0))
         st.plotly_chart(fig,alt="Map of the largest trade routes")
         #exporters on the left, importers on the right, so a country can be on both sides
         a,b=list(dict.fromkeys(top["a"])),list(dict.fromkeys(top["b"]))
-        fig=go.Figure(go.Sankey(node=dict(label=a+b,pad=14,color=[color(c) for c in a+b]),
-            link=dict(source=[a.index(v) for v in top["a"]],target=[len(a)+b.index(v) for v in top["b"]],value=top["value"],color=["rgba({},{},{},0.4)".format(*bytes.fromhex(color(v)[1:])) for v in top["a"]])))
+        fig=go.Figure(go.Sankey(node=dict(label=a+b,pad=14,line=dict(color=EDGE,width=1),color=[color(c) for c in a+b]),
+            link=dict(line=dict(color="#999",width=0.5),source=[a.index(v) for v in top["a"]],target=[len(a)+b.index(v) for v in top["b"]],value=top["value"],color=["rgba({},{},{},0.4)".format(*bytes.fromhex(color(v)[1:])) for v in top["a"]])))
         fig.update_layout(title=f"Exporter to importer, {y}: {top['value'].sum()/r['value'].sum():.0%} of reported route value",height=560,font=dict(size=13))
         st.plotly_chart(fig,alt="Sankey of top exporters to importers")
         st.caption("Routes are as reported by the importer. Exporters' own figures often differ.")
@@ -169,6 +170,7 @@ with tab_china:
         fig=px.line(d[d["country"].isin(pick)].sort_values("year"),x="year",y="share",color="country",markers=True,color_discrete_map={k:color(k) for k in pick})
         full_n=supply(tm).groupby("year").size()
         shade(fig,full_n[full_n<0.8*full_n.max()].index)
+        fig.update_layout(plot_bgcolor="#cfd4da")
         fig.update_layout(title="China's share of each importer's imports",height=420,yaxis=dict(tickformat=".0%",title="share from China",rangemode="tozero"),xaxis=dict(dtick=1))
         st.plotly_chart(fig,alt="China share of imports over time")
         bars(big.sort_values("share",ascending=False),"share",f"Share from China, 12 largest importers, {y}")
