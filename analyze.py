@@ -13,6 +13,12 @@ def shares(df):
     g["share"]=g["value"]/g.groupby(["mineral","year"])["value"].transform("sum")
     return g
 
+def with_gaps(d,years):
+    #every country gets every year, NaN where it didn't report, so line charts break instead of bridging the gap
+    w=d.pivot(index="year",columns="country",values="share").reindex(years)
+    w.index.name="year"
+    return w.reset_index().melt(id_vars="year",var_name="country",value_name="share")
+
 def summarize(df):
     #one row per mineral-year. HHI on 0-10000 scale from export value shares
     out=[]

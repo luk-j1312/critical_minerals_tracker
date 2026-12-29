@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from minerals import MINERALS
 from fetch import get_json,CACHE
-from analyze import CHINA
+from analyze import CHINA,with_gaps
 import usgs
 from events import events_for,position
 from trade import routes,supply,dependence,disrupt,import_shares
@@ -40,6 +40,8 @@ def countries():
         c=int(low["id"])
         names[c],iso[c]=low["text"],low.get("partnercodeisoalpha3")
     names.update(SHORT)
+    iso[490]="TWN" #comtrade's 'Other Asia' is mostly Taiwan but has a placeholder code
+    iso[839]=iso[899]=None #not real places
     return names,iso
 
 def name(c): return NAMES.get(c,f"code {c}")
@@ -126,7 +128,7 @@ with tab_over:
     b.metric("China's export share",f"{now['china_share']:.0%}",None if old is None else f"{(now['china_share']-old['china_share'])*100:+.0f} points since {first}",delta_color="off")
     c.metric("Concentration (HHI)",f"{now['hhi']:,.0f}",None if old is None else f"{now['hhi']-old['hhi']:+,.0f} since {first}",delta_color="off")
     top=list(d[d["year"]==y].nlargest(5,"share")["country"])
-    fig=px.line(d[d["country"].isin(top)].sort_values("year"),x="year",y="share",color="country",markers=True,
+    fig=px.line(with_gaps(d[d["country"].isin(top)],s.index),x="year",y="share",color="country",markers=True,
         color_discrete_map={k:color(k) for k in top},category_orders={"country":top})
     shade(fig,s[s["incomplete"]].index)
     mark(fig,m)
@@ -173,6 +175,8 @@ with tab_route:
         fig.update_geos(projection_type="natural earth",showcountries=True,countrycolor="#bbb",showland=True,landcolor="#cfd4da")
         fig.update_layout(title=f"Largest routes, {y}. Coloured by exporter. Thicker = more value",height=520,margin=dict(l=0,r=0,t=40,b=0))
         st.plotly_chart(fig,alt="Map of the largest trade routes")
+        hidden=[f"{v.a} to {v.b}" for v in top.itertuples() if not (ISO.get(v.exporter) and ISO.get(v.importer))]
+        if hidden: st.caption(f"Not on the map (no location): {', '.join(hidden)}. They are still in the chart below.")
         #exporters on the left, importers on the right, so a country can be on both sides
         a,b=list(dict.fromkeys(top["a"])),list(dict.fromkeys(top["b"]))
         fig=go.Figure(go.Sankey(node=dict(label=a+b,pad=14,line=dict(color=EDGE,width=1),color=[color(c) for c in a+b]),
@@ -187,13 +191,14 @@ with tab_china:
         big=d[d["year"]==y].sort_values("total",ascending=False).head(12)
         flag(bad_m,y)
         pick=st.multiselect("Importers",sorted(d["country"].unique()),default=list(big["country"].head(5)))
-        fig=px.line(d[d["country"].isin(pick)].sort_values("year"),x="year",y="share",color="country",markers=True,color_discrete_map={k:color(k) for k in pick})
         full_n=supply(tm).groupby("year").size()
+        fig=px.line(with_gaps(d[d["country"].isin(pick)],full_n.index),x="year",y="share",color="country",markers=True,color_discrete_map={k:color(k) for k in pick})
         shade(fig,full_n[full_n<0.8*full_n.max()].index)
         mark(fig,m)
         dark(fig)
         fig.update_layout(title="China's share of each importer's imports",height=420,yaxis=dict(tickformat=".0%",title="share from China",rangemode="tozero"),xaxis=dict(dtick=1))
         st.plotly_chart(fig,alt="China share of imports over time")
+        st.caption("A gap in a line means that importer did not report that year.")
         event_key(m)
         bars(big.sort_values("share",ascending=False),"share",f"Share from China, 12 largest importers, {y}")
 

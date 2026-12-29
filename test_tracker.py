@@ -1,5 +1,5 @@
 import unittest
-from analyze import to_frame,summarize,shares
+from analyze import to_frame,summarize,shares,with_gaps
 
 def rows(d): return [{"reporterCode":k,"primaryValue":v} for k,v in d.items()]
 
@@ -24,6 +24,12 @@ class T(unittest.TestCase):
         self.assertEqual(list(r.reporter),[36,156])
         self.assertAlmostEqual(r.share[0],0.4)
         self.assertAlmostEqual(r.share[1],0.6)
+    def test_gaps(self):
+        import pandas as pd
+        d=pd.DataFrame({"year":[2017,2019],"country":["A","A"],"share":[0.2,0.4]})
+        g=with_gaps(d,[2017,2018,2019])
+        self.assertEqual(list(g.year),[2017,2018,2019])
+        self.assertTrue(pd.isna(g.share[1]))
     def test_empty(self):
         self.assertTrue(summarize(to_frame([],"x",2023)).empty)
 

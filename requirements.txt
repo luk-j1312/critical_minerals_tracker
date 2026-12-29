@@ -1,4 +1,4 @@
 pandas
 matplotlib
 plotly
-streamlit
+streamlit>=1.69
