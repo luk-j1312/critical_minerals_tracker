@@ -8,13 +8,13 @@ URL="https://comtradeapi.un.org/data/v1/get/C/A/HS"
 CAP=100000
 
 def fetch_trade(code,year,key):
-    path=CACHE/f"bi_{code}_{year}.json"
+    path=CACHE/f"biw_{code}_{year}.json"
     if path.exists(): return json.loads(path.read_text())
     q=urllib.parse.urlencode({"period":year,"cmdCode":code,"flowCode":"M,X","partner2Code":0,
         "customsCode":"C00","motCode":0,"maxRecords":CAP})
     res=get_json(f"{URL}?{q}",headers={"Ocp-Apim-Subscription-Key":key})
     if res.get("error"): raise RuntimeError(res["error"])
-    rows=[[r["flowCode"],int(r["reporterCode"]),int(r["partnerCode"]),float(r.get("primaryValue") or 0)] for r in res.get("data") or []]
+    rows=[[r["flowCode"],int(r["reporterCode"]),int(r["partnerCode"]),float(r.get("primaryValue") or 0),float(r.get("netWgt") or 0)] for r in res.get("data") or []]
     if rows: path.write_text(json.dumps(rows))
     time.sleep(1.5)
     return rows
@@ -31,7 +31,7 @@ def main():
             rows,ok=[],True
             for c in info["codes"]:
                 got,state=[],"failed"
-                if not stop or (CACHE/f"bi_{c}_{y}.json").exists():
+                if not stop or (CACHE/f"biw_{c}_{y}.json").exists():
                     try:
                         got=fetch_trade(c,y,key)
                         state="truncated" if len(got)>=CAP else "complete"
@@ -46,8 +46,10 @@ def main():
                     ok&=s=="complete"
                 rows+=got
             if ok:
-                df=pd.DataFrame(rows,columns=["flow","reporter","partner","value"])
-                df=df.groupby(["flow","reporter","partner"],as_index=False)["value"].sum()
+                df=pd.DataFrame(rows,columns=["flow","reporter","partner","value","weight"])
+                #covered = the part of the value that came with a weight, so gaps stay visible after summing codes
+                df["covered"]=df["value"].where(df["weight"]>0,0)
+                df=df.groupby(["flow","reporter","partner"],as_index=False)[["value","weight","covered"]].sum()
                 frames.append(df.assign(mineral=m,year=y))
     cover=pd.DataFrame(cover)
     cover.to_csv(OUT/"coverage_trade.csv",index=False)

@@ -1,6 +1,6 @@
 import unittest
 import pandas as pd
-from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage,mirror
+from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage,mirror,weighted,suspect
 
 #country 1 buys 100: 60 from China, 40 from 36. country 2 buys 300, none from China
 DF=pd.DataFrame([("M",1,0,100),("M",1,156,60),("M",1,36,40),("M",2,0,300),("M",2,36,300),
@@ -37,6 +37,19 @@ class T(unittest.TestCase):
         self.assertAlmostEqual(res.china_share.iloc[0],0.15)
         self.assertAlmostEqual(res.hhi.iloc[0],85**2+15**2)
         self.assertFalse(res.incomplete.iloc[0])
+    def test_weighted(self):
+        #importer 2 (value 300) has a row without a weight so it drops out, importer 1 (value 100) stays
+        d=DF.assign(weight=DF.value*2,covered=DF.value)
+        d.loc[(d.reporter==2)&(d.partner==36),["weight","covered"]]=0
+        w,cov=weighted(d)
+        self.assertEqual(sorted(supply(w).importer),[1])
+        self.assertEqual(list(supply(w).total),[200])
+        self.assertAlmostEqual(cov.coverage.iloc[0],0.25)
+    def test_suspect(self):
+        #three routes at 1 USD/kg-ish and one 1000x heavier than its price allows
+        d=pd.DataFrame([("M",1,p,10,w) for p,w in [(2,10),(3,10),(4,10),(5,10000)]],columns=["flow","reporter","partner","value","weight"])
+        d=d.assign(covered=d.value,mineral="x",year=2023)
+        self.assertAlmostEqual(suspect(d).iloc[0],10000/10030)
     def test_import_shares(self):
         self.assertEqual(list(import_shares(DF).share),[0.25,0.75])
 

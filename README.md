@@ -21,6 +21,7 @@ For the production view, download `MCS2026_Commodities_Data.csv` from doi.org/10
 Outputs go in `output/`. Responses are cached in `data/cache/`, so rerunning is free. Delete a file there to refetch.
 
 ## Read before citing numbers
+- Weight mode: some importers don't report weights and some weights look like unit errors. Heed the warnings, and rerun `pull_trade.py` once after updating to fetch weights.
 - The dashboard builds export shares from importers' reports by default (switch in the sidebar). `run.py` uses exporters' own reports, so its numbers differ.
 - These are EXPORT shares, not mine or refining production. Transit hubs and re-exports show up; domestic use doesn't.
 - Value based, so price swings move the shares.

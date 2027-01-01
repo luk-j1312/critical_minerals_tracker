@@ -52,6 +52,28 @@ def mirror(df):
     flags=n[["mineral","year","incomplete"]]
     return shares(r).merge(flags,on=["mineral","year"]),res.merge(flags,on=["mineral","year"])
 
+def weighted(df):
+    #swaps value for net weight (kg). a reporter with any row missing a weight is dropped for that mineral-year,
+    #so a partial total never gets used. also returns how much of importers' value survived
+    k=["mineral","year","flow","reporter"]
+    full=df.groupby(k)[["value","covered"]].sum()
+    full=full[full["covered"]>=0.999*full["value"]].index
+    keep=df[df.set_index(k).index.isin(full)]
+    total=supply(df).groupby(["mineral","year"])["total"].sum()
+    kept=supply(keep).groupby(["mineral","year"])["total"].sum()
+    coverage=(kept.reindex(total.index).fillna(0)/total).rename("coverage").reset_index()
+    return keep.assign(value=keep["weight"]),coverage
+
+def suspect(df):
+    #share of each mineral-year's weight on routes whose USD/kg is under 1/100 of the median, likely unit errors
+    r=routes(df[df["covered"]>0])
+    w=routes(df.assign(value=df["weight"])[df["covered"]>0]).rename(columns={"value":"kg"})
+    r=r.merge(w,on=["mineral","year","exporter","importer"])
+    keys=[r["mineral"],r["year"]]
+    price=r["value"]/r["kg"]
+    odd=r["kg"].where(price<price.groupby(keys).transform("median")/100,0)
+    return odd.groupby(keys).sum()/r["kg"].groupby(keys).sum()
+
 def import_shares(df):
     d=supply(df)
     d["share"]=d["total"]/d.groupby(["mineral","year"])["total"].transform("sum")

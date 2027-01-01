@@ -9,7 +9,7 @@ from fetch import get_json,CACHE
 from analyze import CHINA,with_gaps
 import usgs
 from events import events_for,position
-from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage,mirror
+from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage,mirror,weighted,suspect
 OUT=Path(__file__).parent/"output"
 SHORT={156:"China",842:"USA",410:"South Korea",490:"Other Asia (mostly Taiwan)",344:"Hong Kong",180:"DR Congo",643:"Russia",
     834:"Tanzania",704:"Vietnam",68:"Bolivia",826:"United Kingdom",757:"Switzerland",699:"India",251:"France",579:"Norway",418:"Laos",408:"North Korea"}
@@ -46,6 +46,18 @@ def countries():
 
 @st.cache_data
 def mirrored(stamp): return mirror(load("trade.csv",stamp))
+
+@st.cache_data
+def by_weight(stamp):
+    #mineral-years where under 90% of import value has weights are left out altogether
+    raw=load("trade.csv",stamp)
+    w,cov=weighted(raw)
+    w=w.merge(cov[cov["coverage"]>=0.9][["mineral","year"]],on=["mineral","year"])
+    sh,res=mirror(w)
+    #reporting completeness is judged on all importers, not just those with weights
+    flags=mirror(raw)[1][["mineral","year","incomplete"]]
+    sh,res=[d.drop(columns="incomplete").merge(flags,on=["mineral","year"]) for d in (sh,res)]
+    return w,sh,res,cov,suspect(raw)
 
 def name(c): return NAMES.get(c,f"code {c}")
 
@@ -92,11 +104,19 @@ NAMES,ISO=countries()
 
 with st.sidebar:
     m=st.selectbox("Mineral",list(MINERALS),format_func=label)
-    basis="Exporters"
-    if trade is not None:
+    basis,weight,raw="Exporters",False,trade
+    if trade is not None and "weight" in trade.columns:
+        weight=st.radio("Measure",["Value","Weight"],format_func=lambda v:"Value (USD)" if v=="Value" else "Net weight",
+            help="Weight takes price swings out, but some importers don't report it.")=="Weight"
+    if weight:
+        basis="Importers"
+        trade,shares,summary,cov,odd=by_weight((OUT/"trade.csv").stat().st_mtime)
+        dropped=cov[(cov["mineral"]==m)&(cov["coverage"]<0.9)]["year"]
+        st.caption("Weight always uses importers' reports."+(f" Left out for too few weights: {', '.join(map(str,dropped))}." if len(dropped) else ""))
+    elif trade is not None:
         basis=st.radio("Export shares based on",["Importers","Exporters"],format_func=lambda b:f"{b}' reports",
             help="Importers' reports catch exporters that don't report. Exporters' reports are their own declared figures.")
-    if basis=="Importers": shares,summary=mirrored((OUT/"trade.csv").stat().st_mtime)
+    if basis=="Importers" and not weight: shares,summary=mirrored((OUT/"trade.csv").stat().st_mtime)
     ys=sorted(shares[shares["mineral"]==m]["year"].unique())
     if not ys:
         st.warning("No complete data for this mineral.")
@@ -105,15 +125,20 @@ with st.sidebar:
     y=st.select_slider("Year",ys,value=full.max() if len(full) else ys[-1])
     if MINERALS[m]["basket"]: st.info("Basket code: also contains other materials, so read it as a rough guide.")
     if m=="gallium_germanium_mixed": st.info("HS 811292 mixes gallium and germanium with other metals. Its contents changed in 2022.")
-    st.caption(f"Source: UN Comtrade, trade value in USD, export shares from {basis.lower()}' reports. Trade shares, not mine or refinery production.")
+    st.caption(f"Source: UN Comtrade, {"net weight" if weight else "trade value in USD"}, export shares from {basis.lower()}' reports. Trade shares, not mine or refinery production.")
 
 bad_x=bool(shares[(shares["mineral"]==m)&(shares["year"]==y)]["incomplete"].any())
 t=None
 if trade is not None:
     tm=trade[trade["mineral"]==m]
     t=tm[tm["year"]==y]
-    n=supply(tm).groupby("year").size()
+    n=supply(raw[raw["mineral"]==m]).groupby("year").size()
     bad_m=bool(n.get(y,0)<0.8*n.max()) if len(n) else False
+
+if weight:
+    c=cov[(cov["mineral"]==m)&(cov["year"]==y)]["coverage"]
+    if len(c) and c.iloc[0]<0.995: st.warning(f"Weight figures for {y} cover {c.iloc[0]:.0%} of reported import value. Importers with missing weights are left out.",icon=":material/warning:")
+    if odd.get((m,y),0)>0.1: st.warning(f"{odd[(m,y)]:.0%} of the {y} weight comes from routes that look far too heavy for their price, probably reporting errors. Don't rely on weight figures for this year; compare with Value.",icon=":material/error:")
 
 tab_over,tab_map,tab_route,tab_china,tab_cut,tab_prod,tab_heat,tab_cover=st.tabs(["Overview","World map","Trade routes","China dependence","Disruption","Production vs exports","All minerals","Data coverage"])
 
@@ -129,8 +154,8 @@ with tab_over:
     flag(bad_x,y)
     gone=unreported(t) if basis=="Exporters" and t is not None and len(t) else []
     if len(gone): st.warning(f"The export figures below leave out {', '.join(f'{name(k)} ({v:.0%} of reported imports)' for k,v in gone.items())}: no exports reported for {y}. Treat the top exporter and shares with caution.",icon=":material/warning:")
-    cov=export_coverage(t) if basis=="Exporters" and t is not None and len(t) else None
-    if cov is not None and cov<0.5: st.warning(f"Exporters' own reports for {y} add up to only {cov:.0%} of what importers say they bought, so the export shares below may be badly wrong.",icon=":material/error:")
+    xcov=export_coverage(t) if basis=="Exporters" and t is not None and len(t) else None
+    if xcov is not None and xcov<0.5: st.warning(f"Exporters' own reports for {y} add up to only {xcov:.0%} of what importers say they bought, so the export shares below may be badly wrong.",icon=":material/error:")
     now=s.loc[y]
     first=s[~s["incomplete"]].index.min()
     #change since the first complete year, only when there is an earlier one to compare to
@@ -140,7 +165,7 @@ with tab_over:
     b.metric("China's export share",f"{now['china_share']:.0%}",None if old is None else f"{(now['china_share']-old['china_share'])*100:+.0f} points since {first}",delta_color="off")
     c.metric("Concentration (HHI)",f"{now['hhi']:,.0f}",None if old is None else f"{now['hhi']-old['hhi']:+,.0f} since {first}",delta_color="off")
     top=list(d[d["year"]==y].nlargest(5,"share")["country"])
-    fig=px.line(with_gaps(d[d["country"].isin(top)],s.index),x="year",y="share",color="country",markers=True,
+    fig=px.line(with_gaps(d[d["country"].isin(top)],s.index if t is None else n.index),x="year",y="share",color="country",markers=True,
         color_discrete_map={k:color(k) for k in top},category_orders={"country":top})
     shade(fig,s[s["incomplete"]].index)
     mark(fig,m)
@@ -150,11 +175,12 @@ with tab_over:
     event_key(m)
     st.subheader("Caveats")
     late=[str(k) for k in s[s["incomplete"]].index]
-    late_m=[] if trade is None or not len(tm) else [str(k) for k,v in supply(tm).groupby("year").size().items() if v<0.8*supply(tm).groupby("year").size().max()]
+    late_m=[] if trade is None else [str(k) for k,v in n.items() if v<0.8*n.max()]
     st.markdown(f"""
 - **Incomplete years for this mineral:** export shares: {", ".join(late) or "none flagged"}; import data: {", ".join(late_m) or "none flagged"}. The flag is a rough rule (under 80% of the most reporters in any year), so an unflagged year can still have gaps.
-- **Trade, not production:** shares are of export or import value in USD. Domestic use is invisible, re-exports and transit hubs are included, and price swings move shares.
+- **Trade, not production:** shares are of export or import value in USD, or of net weight if selected. Domestic use is invisible, re-exports and transit hubs are included, and price swings move shares.
 - **Who reported:** with importers' reports (the default), sales to countries that didn't report are missing, and values include shipping and insurance, so the seller's figure is usually lower. With exporters' reports, a producer that didn't report is left out completely. Missing is never the same as zero.
+- **Weight:** gross net weight of the product, not contained metal, and codes within a group are added together. Some weights are Comtrade estimates or reporting errors. Importers without weights are left out, and years under 90% coverage are dropped.
 - **Basket codes:** minerals marked (basket) include other materials.
 - **Codes and events:** the HS codes and policy event dates haven't been checked against official sources. An event next to a change doesn't show it caused it.
 """)
@@ -193,9 +219,9 @@ with tab_route:
         for row in top.itertuples():
             fig.add_trace(go.Scattergeo(locations=[ISO.get(row.exporter),ISO.get(row.importer)],mode="lines+markers+text",text=[row.a,row.b],
                 textposition="top center",textfont=dict(color="#000",size=13),line=dict(width=1+9*row.value/top["value"].max(),color=color(row.a)),
-                opacity=0.7,marker=dict(size=5,color="#333"),hovertemplate=f"{row.a} to {row.b}: ${row.value/1e6:,.1f}m<extra></extra>",showlegend=False))
+                opacity=0.7,marker=dict(size=5,color="#333"),hovertemplate=f"{row.a} to {row.b}: "+(f"{row.value/1e3:,.0f} t" if weight else f"${row.value/1e6:,.1f}m")+"<extra></extra>",showlegend=False))
         fig.update_geos(projection_type="natural earth",showcountries=True,countrycolor="#bbb",showland=True,landcolor="#cfd4da")
-        fig.update_layout(title=f"Largest routes, {y}. Coloured by exporter. Thicker = more value",height=520,margin=dict(l=0,r=0,t=40,b=0))
+        fig.update_layout(title=f"Largest routes, {y}. Coloured by exporter. Thicker = more {'weight' if weight else 'value'}",height=520,margin=dict(l=0,r=0,t=40,b=0))
         st.plotly_chart(fig,alt="Map of the largest trade routes")
         hidden=[f"{v.a} to {v.b}" for v in top.itertuples() if not (ISO.get(v.exporter) and ISO.get(v.importer))]
         if hidden: st.caption(f"Not on the map (no location): {', '.join(hidden)}. They are still in the chart below.")
@@ -203,7 +229,8 @@ with tab_route:
         a,b=list(dict.fromkeys(top["a"])),list(dict.fromkeys(top["b"]))
         fig=go.Figure(go.Sankey(node=dict(label=a+b,pad=14,line=dict(color=EDGE,width=1),color=[color(c) for c in a+b]),
             link=dict(line=dict(color="#999",width=0.5),source=[a.index(v) for v in top["a"]],target=[len(a)+b.index(v) for v in top["b"]],value=top["value"],color=["rgba({},{},{},0.4)".format(*bytes.fromhex(color(v)[1:])) for v in top["a"]])))
-        fig.update_layout(title=f"Exporter to importer, {y}: {top['value'].sum()/r['value'].sum():.0%} of reported route value",height=560,font=dict(size=13))
+        fig.update_layout(title=f"Exporter to importer, {y}: {top['value'].sum()/r['value'].sum():.0%} of reported route {'weight' if weight else 'value'}",height=560,font=dict(size=13))
+        fig.update_traces(valuesuffix=" kg" if weight else " USD")
         st.plotly_chart(fig,alt="Sankey of top exporters to importers")
         st.caption("Routes are as reported by the importer. Exporters' own figures often differ.")
 
@@ -213,9 +240,8 @@ with tab_china:
         big=d[d["year"]==y].sort_values("total",ascending=False).head(12)
         flag(bad_m,y)
         pick=st.multiselect("Importers",sorted(d["country"].unique()),default=list(big["country"].head(5)))
-        full_n=supply(tm).groupby("year").size()
-        fig=px.line(with_gaps(d[d["country"].isin(pick)],full_n.index),x="year",y="share",color="country",markers=True,color_discrete_map={k:color(k) for k in pick})
-        shade(fig,full_n[full_n<0.8*full_n.max()].index)
+        fig=px.line(with_gaps(d[d["country"].isin(pick)],n.index),x="year",y="share",color="country",markers=True,color_discrete_map={k:color(k) for k in pick})
+        shade(fig,n[n<0.8*n.max()].index)
         mark(fig,m)
         dark(fig)
         fig.update_layout(title="China's share of each importer's imports",height=420,yaxis=dict(tickformat=".0%",title="share from China",rangemode="tozero"),xaxis=dict(dtick=1))
@@ -258,7 +284,7 @@ with tab_prod:
                     st.metric("HHI of exports",f"{((x['share']*100)**2).sum():,.0f}")
                     bars(x.sort_values("share",ascending=False).assign(country=x["reporter"].map(name)),"share",f"Share of world exports, {yr}")
                 else: st.warning("No complete export data for that year.")
-            note="USGS Mineral Commodity Summaries 2026. 2025 figures are estimates. Production is in tonnes, exports in USD, and the traded product is often a later processing stage than the mine."
+            note="USGS Mineral Commodity Summaries 2026. 2025 figures are estimates. "+("Production is usually contained metal or mineral, while export weight is the whole traded product." if weight else "Production is in tonnes, exports in USD.")+" The traded product is often a later processing stage than the mine."
             if p["country"].eq("Other countries").any(): note+=" HHI leaves out 'Other countries', so it is a slight underestimate."
             if res_view and u[u["MCS chapter"].eq(usgs.MAP[m][0])&u["Statistics_detail"].str.startswith("Reserves",na=False)&u["Country"].eq("World total")]["Value"].str.startswith(">").any():
                 note+=" The world reserve total is a lower bound, so these shares and HHI are upper estimates."
@@ -269,15 +295,18 @@ with tab_heat:
     order=[k for k in MINERALS if k in set(summary["mineral"])]
     hhi=summary.pivot(index="mineral",columns="year",values="hhi").reindex(order)
     bad=summary.pivot(index="mineral",columns="year",values="incomplete").reindex(order)
-    text=[[("" if pd.isna(v) else f"{v:.0f}"+("*" if b==True else "")) for v,b in zip(vr,br)] for vr,br in zip(hhi.values,bad.values)]
+    text=[[("" if pd.isna(v) else f"{v:.0f}"+("*" if b==True else "")+("!" if weight and odd.get((k,c),0)>0.1 else "")) for c,v,b in zip(hhi.columns,vr,br)] for k,vr,br in zip(order,hhi.values,bad.values)]
     fig=px.imshow(hhi.values,x=[str(c) for c in hhi.columns],y=[label(k) for k in order],color_continuous_scale="Blues",zmin=0,zmax=10000,aspect="auto")
     fig.update_traces(text=text,texttemplate="%{text}",hovertemplate="%{y}, %{x}<br>HHI %{text}<extra></extra>")
-    fig.update_layout(title="Export concentration (HHI, 0-10000). * = incomplete reporting year",height=600)
+    fig.update_layout(title="Export concentration (HHI, 0-10000). * = incomplete reporting year"+(", ! = suspect weights" if weight else ""),height=600)
     st.plotly_chart(fig,alt="Heatmap of export concentration by mineral and year")
     st.caption("Above 2500 is usually called highly concentrated.")
 
 with tab_cover:
     st.write("A mineral-year is used only if every code in its group is complete. Importer-based shares use the country to country pull.")
+    if weight:
+        st.subheader("Share of import value that has weights")
+        st.dataframe(cov.pivot(index="mineral",columns="year",values="coverage").style.format("{:.0%}",na_rep=""))
     for f,title in [("coverage.csv","Exports to World"),("coverage_trade.csv","Country to country, imports and exports")]:
         c=read(f)
         if c is None: continue
