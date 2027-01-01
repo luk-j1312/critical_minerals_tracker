@@ -334,4 +334,4 @@ with tab_cover:
         c=read(f)
         if c is None: continue
         st.subheader(title)
-        st.dataframe(c.pivot(index=["mineral","code","flow"],columns="year",values="status"))
+        st.dataframe(c.assign(mineral=c["mineral"].map(label)).pivot(index=["mineral","code","flow"],columns="year",values="status"))

@@ -1,32 +1,45 @@
 # Critical minerals concentration tracker
-Trade concentration by mineral from UN Comtrade, with USGS production figures. Exports to World need no key; country-to-country data needs a free Comtrade key.
+Who controls trade in critical minerals? An interactive dashboard built on UN Comtrade trade data and USGS production figures, 2017-2025.
 
-## Dashboard
-Map, trade routes, China dependence, disruption and HHI heatmap, 2017-2025.
+## What's in it
+- Overview of the top exporter, China's share and concentration (HHI) over time, with policy events marked
+- World map and trade routes
+- China dependence by importer, and a simple export disruption simulator
+- Mine/refinery production vs export concentration
+- Risk ranking across minerals and a concentration heatmap
+- Switches for value or net weight, and for importers' or exporters' reports
 
+## Setup
     pip install -r requirements.txt
     python pull.py
-    python pull_trade.py    # needs COMTRADE_KEY, adds routes, China dependence and disruption
+
+Country-to-country data needs a free key from the [UN Comtrade developer portal](https://comtradedeveloper.un.org). In PowerShell:
+
+    $env:COMTRADE_KEY="your key"
+    python pull_trade.py
+
+Never put the key in a file in this folder. Both pulls cache responses in `data/cache/`, so rerunning is free. Delete a file there to refetch.
+
+## Launch
     python -m streamlit run dashboard.py
 
-`pull.py` is resumable (cached responses are skipped) and writes `output/coverage.csv`. After that only the last command is needed.
+Without `pull_trade.py` the routes, China dependence, disruption and weight views are unavailable, and export shares come from exporters' reports.
 
-For the production view, download `MCS2026_Commodities_Data.csv` from doi.org/10.5066/P1WKQ63T into `data/usgs/`.
+The USGS Mineral Commodity Summaries 2026 file is included in `data/usgs/` (doi.org/10.5066/P1WKQ63T).
 
-## Command line version
+## Tests and command line
     python -m unittest
     python run.py --demo
     python run.py --minerals natural_graphite --years 2022 2023
-    python run.py
-Outputs go in `output/`. Responses are cached in `data/cache/`, so rerunning is free. Delete a file there to refetch.
+
+`run.py` uses exporters' own reports, so its numbers differ from the dashboard's default. Outputs go in `output/`.
 
 ## Read before citing numbers
-- The risk score is (1-w) x HHI/100 + w x China's share in %, with w set by the slider. It is a screening aid, not a forecast.
-- Weight mode: some importers don't report weights and some weights look like unit errors. Heed the warnings, and rerun `pull_trade.py` once after updating to fetch weights.
-- The dashboard builds export shares from importers' reports by default (switch in the sidebar). `run.py` uses exporters' own reports, so its numbers differ.
-- These are EXPORT shares, not mine or refining production. Transit hubs and re-exports show up; domestic use doesn't.
-- Value based, so price swings move the shares.
-- "basket" codes contain other materials.
-- Recent years are missing reporters (flagged on the charts). Missing exporters also never show as zero, they just vanish, so a major producer that doesn't report is left out of export shares.
-- HS codes and policy event dates haven't been checked against official sources. Check them against the WCO HS 2022 list, including 2017->2022 changes.
-- Gallium/germanium is HS 811292, a mixed basket whose contents changed in HS 2022. It is not a gallium or germanium figure.
+- These are trade shares, not mine or refining production. Transit hubs and re-exports show up; domestic use doesn't.
+- By default export shares are built from importers' reports. Sales to countries that didn't report are missing, and values include shipping and insurance.
+- With exporters' reports, a major producer that doesn't report is left out completely.
+- Value shares move with prices. Weight is the whole traded product, not contained metal, has gaps, and some entries look like unit errors. Heed the warnings.
+- Recent years are missing reporters (flagged on the charts).
+- The risk score is (1-w) x HHI/100 + w x China's export share in %, with w set by a slider. It is a screening aid, not a forecast or an established index.
+- "basket" codes contain other materials. Gallium/germanium is HS 811292, a mixed basket whose contents changed in HS 2022, so it is not a gallium or germanium figure.
+- HS codes and policy event dates haven't been checked against official sources.
