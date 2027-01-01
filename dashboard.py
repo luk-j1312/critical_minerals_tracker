@@ -202,15 +202,15 @@ with tab_map:
         left,right=st.columns([3,2])
         with left:
             fig=px.choropleth(g,locations="iso3",color="share",hover_name="country",hover_data={"share":":.1%","iso3":False},
-                color_continuous_scale="Blues",range_color=(0,g["share"].max()),projection="natural earth")
+                color_continuous_scale=px.colors.sequential.Blues[:6],range_color=(0,g["share"].max()),projection="natural earth")
             top=g.head(6)
             fig.add_trace(go.Scattergeo(locations=top["iso3"],text=[f"<b>{c}</b> {s:.0%}" for c,s in zip(top["country"],top["share"])],
-                mode="markers+text",textposition="top center",marker=dict(size=9,color=[color(c) for c in top["country"]],line=dict(color=EDGE,width=1)),textfont=dict(color="#111",size=13),hoverinfo="skip",showlegend=False))
-            fig.update_geos(showcountries=True,countrycolor="#999",showland=True,landcolor="#eee")
+                mode="markers+text",textposition=["top center","bottom center"]*(len(top)//2)+["top center"]*(len(top)%2),marker=dict(size=9,color=[color(c) for c in top["country"]],line=dict(color=EDGE,width=1)),textfont=dict(color="#111",size=13),hoverinfo="skip",showlegend=False))
+            fig.update_geos(showcountries=True,countrycolor="#999",showland=True,landcolor="#eee",projection_rotation=dict(lon=0),center=dict(lon=0,lat=0))
             fig.update_layout(height=480,margin=dict(l=0,r=0,t=10,b=0),coloraxis_colorbar=dict(title=word,tickformat=".0%",orientation="h",y=-0.1))
             st.plotly_chart(fig,alt=f"World map of {word} for {label(m)} in {y}")
         with right: bars(g,"share",f"Top {word}s, {y}"+(" (incomplete)" if bad else ""))
-        st.caption("The six largest are named on the map. Places without a country code (e.g. Other Asia) appear only in the bar chart.")
+        st.caption("The six largest are named on the map. Unspecified areas appear only in the bar chart. 'Other Asia' is drawn on Taiwan.")
 
 with tab_route:
     if not need_trade():
