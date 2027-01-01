@@ -1,5 +1,5 @@
 import unittest
-from analyze import to_frame,summarize,shares,with_gaps
+from analyze import to_frame,summarize,shares,with_gaps,risk_rank
 
 def rows(d): return [{"reporterCode":k,"primaryValue":v} for k,v in d.items()]
 
@@ -24,6 +24,13 @@ class T(unittest.TestCase):
         self.assertEqual(list(r.reporter),[36,156])
         self.assertAlmostEqual(r.share[0],0.4)
         self.assertAlmostEqual(r.share[1],0.6)
+    def test_risk_rank(self):
+        import pandas as pd
+        s=pd.DataFrame({"mineral":["a","b","c"],"year":[2024,2024,2023],"hhi":[6000,2000,9000],"china_share":[0.0,0.8,1.0]})
+        r=risk_rank(s,2024)
+        self.assertEqual(list(r.mineral),["b","a"])
+        self.assertEqual(list(r.score),[50,30])
+        self.assertEqual(list(risk_rank(s,2024,0).mineral),["a","b"])
     def test_gaps(self):
         import pandas as pd
         d=pd.DataFrame({"year":[2017,2019],"country":["A","A"],"share":[0.2,0.4]})

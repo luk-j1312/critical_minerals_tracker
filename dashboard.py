@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from minerals import MINERALS
 from fetch import get_json,save,CACHE
-from analyze import CHINA,with_gaps
+from analyze import CHINA,with_gaps,risk_rank
 import usgs
 from events import events_for,position
 from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage,mirror,weighted,suspect
@@ -143,7 +143,7 @@ if weight:
     if len(c) and c.iloc[0]<0.995: st.warning(f"Weight figures for {y} cover {c.iloc[0]:.0%} of reported import value. Importers with missing weights are left out.",icon=":material/warning:")
     if odd.get((m,y),0)>0.1: st.warning(f"{odd[(m,y)]:.0%} of the {y} weight comes from routes that look far too heavy for their price, probably reporting errors. Don't rely on weight figures for this year; compare with Value.",icon=":material/error:")
 
-tab_over,tab_map,tab_route,tab_china,tab_cut,tab_prod,tab_heat,tab_cover=st.tabs(["Overview","World map","Trade routes","China dependence","Disruption","Production vs exports","All minerals","Data coverage"])
+tab_over,tab_map,tab_route,tab_china,tab_cut,tab_prod,tab_heat,tab_cover=st.tabs(["Overview","World map","Trade routes","China dependence","Disruption","Production vs exports","Risk ranking","Data coverage"])
 
 def need_trade():
     if t is None: st.info("Run python pull_trade.py to get country-to-country data.")
@@ -295,6 +295,26 @@ with tab_prod:
             st.caption(note)
 
 with tab_heat:
+    st.subheader(f"Supply risk ranking, {y}")
+    w=st.slider("How much China's share counts in the score (%)",0,100,50,help="The rest of the score is export concentration (HHI).")/100
+    u=usgs.load() if usgs.PATH.exists() else None
+    rows=[]
+    for i,v in enumerate(risk_rank(summary,y,w).itertuples(),1):
+        notes=[]
+        if v.incomplete: notes.append("incomplete")
+        if weight and odd.get((v.mineral,y),0)>0.1: notes.append("suspect weights")
+        if basis=="Exporters" and trade is not None:
+            part=trade[(trade["mineral"]==v.mineral)&(trade["year"]==y)]
+            if len(part) and (export_coverage(part) or 1)<0.5: notes.append("export data very partial")
+        p=usgs.producers(u,v.mineral,2024)[0] if u is not None else []
+        rows.append({"Rank":i,"Mineral":label(v.mineral),"Score":round(v.score),"Export HHI":round(v.hhi),"Top exporter":name(v.top1),
+            "Top share %":round(v.top1_share*100),"China share %":round(v.china_share*100),
+            "Production HHI":round(usgs.hhi(p)) if len(p) else None,"Notes":", ".join(notes)})
+    st.dataframe(pd.DataFrame(rows),hide_index=True,height=35*len(rows)+38,column_config={"Score":st.column_config.ProgressColumn(min_value=0,max_value=100,format="%d",width="small")})
+    absent=[label(k) for k in MINERALS if k not in set(summary[summary["year"]==y]["mineral"])]
+    if absent: st.caption(f"Not ranked, no usable data for {y}: {', '.join(absent)}.")
+    st.caption("A rough screen of how concentrated trade is, not a forecast of disruption. It ignores substitutes, stockpiles, demand and domestic production. Production HHI (USGS, 2024) is shown for context and is not in the score; None means USGS has no comparable figure.")
+    st.subheader("Concentration over time")
     order=[k for k in MINERALS if k in set(summary["mineral"])]
     hhi=summary.pivot(index="mineral",columns="year",values="hhi").reindex(order)
     bad=summary.pivot(index="mineral",columns="year",values="incomplete").reindex(order)

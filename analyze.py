@@ -19,6 +19,12 @@ def with_gaps(d,years):
     w.index.name="year"
     return w.reset_index().melt(id_vars="year",var_name="country",value_name="share")
 
+def risk_rank(summary,year,china_weight=0.5):
+    #0-100 score for one year: blend of export concentration (HHI/100) and China's share (%). a rough screen, not a forecast
+    d=summary[summary["year"]==year].copy()
+    d["score"]=(1-china_weight)*d["hhi"]/100+china_weight*d["china_share"]*100
+    return d.sort_values("score",ascending=False).reset_index(drop=True)
+
 def summarize(df):
     #one row per mineral-year. HHI on 0-10000 scale from export value shares
     out=[]
