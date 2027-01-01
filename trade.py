@@ -1,5 +1,5 @@
 #metrics on the country-to-country data. "supply" means reported imports only, not domestic output
-from analyze import CHINA,AGGREGATES
+from analyze import CHINA,AGGREGATES,shares,summarize
 WORLD=0
 
 def routes(df):
@@ -41,6 +41,16 @@ def export_coverage(df):
     x=df[(df["flow"]=="X")&(df["partner"]==WORLD)&~df["reporter"].isin(AGGREGATES)]["value"].sum()
     m=routes(df)["value"].sum()
     return x/m if m else None
+
+def mirror(df):
+    #export shares and summary built from what importers report, so non-reporting exporters still show up
+    r=routes(df).rename(columns={"exporter":"reporter"})
+    res=summarize(r).drop(columns="incomplete")
+    #completeness depends on how many importers reported, not how many exporters appear
+    n=supply(df).groupby(["mineral","year"]).size().rename("n").reset_index()
+    n["incomplete"]=n["n"]<0.8*n.groupby("mineral")["n"].transform("max")
+    flags=n[["mineral","year","incomplete"]]
+    return shares(r).merge(flags,on=["mineral","year"]),res.merge(flags,on=["mineral","year"])
 
 def import_shares(df):
     d=supply(df)

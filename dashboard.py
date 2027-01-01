@@ -9,7 +9,7 @@ from fetch import get_json,CACHE
 from analyze import CHINA,with_gaps
 import usgs
 from events import events_for,position
-from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage
+from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage,mirror
 OUT=Path(__file__).parent/"output"
 SHORT={156:"China",842:"USA",410:"South Korea",490:"Other Asia (mostly Taiwan)",344:"Hong Kong",180:"DR Congo",643:"Russia",
     834:"Tanzania",704:"Vietnam",68:"Bolivia",826:"United Kingdom",757:"Switzerland",699:"India",251:"France",579:"Norway",418:"Laos",408:"North Korea"}
@@ -43,6 +43,9 @@ def countries():
     iso[490]="TWN" #comtrade's 'Other Asia' is mostly Taiwan but has a placeholder code
     iso[839]=iso[899]=None #not real places
     return names,iso
+
+@st.cache_data
+def mirrored(stamp): return mirror(load("trade.csv",stamp))
 
 def name(c): return NAMES.get(c,f"code {c}")
 
@@ -89,6 +92,11 @@ NAMES,ISO=countries()
 
 with st.sidebar:
     m=st.selectbox("Mineral",list(MINERALS),format_func=label)
+    basis="Exporters"
+    if trade is not None:
+        basis=st.radio("Export shares based on",["Importers","Exporters"],format_func=lambda b:f"{b}' reports",
+            help="Importers' reports catch exporters that don't report. Exporters' reports are their own declared figures.")
+    if basis=="Importers": shares,summary=mirrored((OUT/"trade.csv").stat().st_mtime)
     ys=sorted(shares[shares["mineral"]==m]["year"].unique())
     if not ys:
         st.warning("No complete data for this mineral.")
@@ -97,7 +105,7 @@ with st.sidebar:
     y=st.select_slider("Year",ys,value=full.max() if len(full) else ys[-1])
     if MINERALS[m]["basket"]: st.info("Basket code: also contains other materials, so read it as a rough guide.")
     if m=="gallium_germanium_mixed": st.info("HS 811292 mixes gallium and germanium with other metals. Its contents changed in 2022.")
-    st.caption("Source: UN Comtrade, trade value in USD. Trade shares, not mine or refinery production.")
+    st.caption(f"Source: UN Comtrade, trade value in USD, export shares from {basis.lower()}' reports. Trade shares, not mine or refinery production.")
 
 bad_x=bool(shares[(shares["mineral"]==m)&(shares["year"]==y)]["incomplete"].any())
 t=None
@@ -119,9 +127,9 @@ with tab_over:
     d=shares[shares["mineral"]==m].assign(country=lambda d:d["reporter"].map(name))
     s=summary[summary["mineral"]==m].set_index("year")
     flag(bad_x,y)
-    gone=unreported(t) if t is not None and len(t) else []
+    gone=unreported(t) if basis=="Exporters" and t is not None and len(t) else []
     if len(gone): st.warning(f"The export figures below leave out {', '.join(f'{name(k)} ({v:.0%} of reported imports)' for k,v in gone.items())}: no exports reported for {y}. Treat the top exporter and shares with caution.",icon=":material/warning:")
-    cov=export_coverage(t) if t is not None and len(t) else None
+    cov=export_coverage(t) if basis=="Exporters" and t is not None and len(t) else None
     if cov is not None and cov<0.5: st.warning(f"Exporters' own reports for {y} add up to only {cov:.0%} of what importers say they bought, so the export shares below may be badly wrong.",icon=":material/error:")
     now=s.loc[y]
     first=s[~s["incomplete"]].index.min()
@@ -144,9 +152,9 @@ with tab_over:
     late=[str(k) for k in s[s["incomplete"]].index]
     late_m=[] if trade is None or not len(tm) else [str(k) for k,v in supply(tm).groupby("year").size().items() if v<0.8*supply(tm).groupby("year").size().max()]
     st.markdown(f"""
-- **Incomplete years for this mineral:** export data: {", ".join(late) or "none flagged"}; import data: {", ".join(late_m) or "none flagged"}. The flag is a rough rule (under 80% of the most reporters in any year), so an unflagged year can still have gaps.
+- **Incomplete years for this mineral:** export shares: {", ".join(late) or "none flagged"}; import data: {", ".join(late_m) or "none flagged"}. The flag is a rough rule (under 80% of the most reporters in any year), so an unflagged year can still have gaps.
 - **Trade, not production:** shares are of export or import value in USD. Domestic use is invisible, re-exports and transit hubs are included, and price swings move shares.
-- **Missing is not zero:** a country that didn't report simply drops out, which can push other countries' shares up.
+- **Who reported:** with importers' reports (the default), sales to countries that didn't report are missing, and values include shipping and insurance, so the seller's figure is usually lower. With exporters' reports, a producer that didn't report is left out completely. Missing is never the same as zero.
 - **Basket codes:** minerals marked (basket) include other materials.
 - **Codes and events:** the HS codes and policy event dates haven't been checked against official sources. An event next to a change doesn't show it caused it.
 """)
@@ -269,7 +277,7 @@ with tab_heat:
     st.caption("Above 2500 is usually called highly concentrated.")
 
 with tab_cover:
-    st.write("A mineral-year is used only if every code in its group is complete.")
+    st.write("A mineral-year is used only if every code in its group is complete. Importer-based shares use the country to country pull.")
     for f,title in [("coverage.csv","Exports to World"),("coverage_trade.csv","Country to country, imports and exports")]:
         c=read(f)
         if c is None: continue

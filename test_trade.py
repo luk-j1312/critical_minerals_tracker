@@ -1,6 +1,6 @@
 import unittest
 import pandas as pd
-from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage
+from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage,mirror
 
 #country 1 buys 100: 60 from China, 40 from 36. country 2 buys 300, none from China
 DF=pd.DataFrame([("M",1,0,100),("M",1,156,60),("M",1,36,40),("M",2,0,300),("M",2,36,300),
@@ -29,6 +29,14 @@ class T(unittest.TestCase):
     def test_export_coverage(self):
         d=pd.concat([DF,pd.DataFrame([("X",36,0,100)],columns=["flow","reporter","partner","value"])])
         self.assertAlmostEqual(export_coverage(d),0.25)
+    def test_mirror(self):
+        #36 sold 340 according to importers 1 and 2, China 60. what exporters say is ignored
+        sh,res=mirror(DF)
+        self.assertEqual(list(sh.reporter),[36,156])
+        self.assertAlmostEqual(sh.share.iloc[0],0.85)
+        self.assertAlmostEqual(res.china_share.iloc[0],0.15)
+        self.assertAlmostEqual(res.hhi.iloc[0],85**2+15**2)
+        self.assertFalse(res.incomplete.iloc[0])
     def test_import_shares(self):
         self.assertEqual(list(import_shares(DF).share),[0.25,0.75])
 
