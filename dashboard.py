@@ -9,7 +9,7 @@ from fetch import get_json,CACHE
 from analyze import CHINA,with_gaps
 import usgs
 from events import events_for,position
-from trade import routes,supply,dependence,disrupt,import_shares
+from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage
 OUT=Path(__file__).parent/"output"
 SHORT={156:"China",842:"USA",410:"South Korea",490:"Other Asia (mostly Taiwan)",344:"Hong Kong",180:"DR Congo",643:"Russia",
     834:"Tanzania",704:"Vietnam",68:"Bolivia",826:"United Kingdom",757:"Switzerland",699:"India",251:"France",579:"Norway",418:"Laos",408:"North Korea"}
@@ -119,6 +119,10 @@ with tab_over:
     d=shares[shares["mineral"]==m].assign(country=lambda d:d["reporter"].map(name))
     s=summary[summary["mineral"]==m].set_index("year")
     flag(bad_x,y)
+    gone=unreported(t) if t is not None and len(t) else []
+    if len(gone): st.warning(f"The export figures below leave out {', '.join(f'{name(k)} ({v:.0%} of reported imports)' for k,v in gone.items())}: no exports reported for {y}. Treat the top exporter and shares with caution.",icon=":material/warning:")
+    cov=export_coverage(t) if t is not None and len(t) else None
+    if cov is not None and cov<0.5: st.warning(f"Exporters' own reports for {y} add up to only {cov:.0%} of what importers say they bought, so the export shares below may be badly wrong.",icon=":material/error:")
     now=s.loc[y]
     first=s[~s["incomplete"]].index.min()
     #change since the first complete year, only when there is an earlier one to compare to
@@ -138,8 +142,9 @@ with tab_over:
     event_key(m)
     st.subheader("Caveats")
     late=[str(k) for k in s[s["incomplete"]].index]
+    late_m=[] if trade is None or not len(tm) else [str(k) for k,v in supply(tm).groupby("year").size().items() if v<0.8*supply(tm).groupby("year").size().max()]
     st.markdown(f"""
-- **Incomplete years for this mineral:** {", ".join(late) or "none flagged"}. The flag is a rough rule (under 80% of the most reporters in any year), so an unflagged year can still have gaps.
+- **Incomplete years for this mineral:** export data: {", ".join(late) or "none flagged"}; import data: {", ".join(late_m) or "none flagged"}. The flag is a rough rule (under 80% of the most reporters in any year), so an unflagged year can still have gaps.
 - **Trade, not production:** shares are of export or import value in USD. Domestic use is invisible, re-exports and transit hubs are included, and price swings move shares.
 - **Missing is not zero:** a country that didn't report simply drops out, which can push other countries' shares up.
 - **Basket codes:** minerals marked (basket) include other materials.

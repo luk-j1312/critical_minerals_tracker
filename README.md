@@ -1,5 +1,5 @@
 # Critical minerals concentration tracker
-Export concentration (HHI, top exporter, China share) by mineral, from the free UN Comtrade preview API. No key.
+Trade concentration by mineral from UN Comtrade, with USGS production figures. Exports to World need no key; country-to-country data needs a free Comtrade key.
 
 ## Dashboard
 Map, trade routes, China dependence, disruption and HHI heatmap, 2017-2025.
@@ -24,6 +24,6 @@ Outputs go in `output/`. Responses are cached in `data/cache/`, so rerunning is 
 - These are EXPORT shares, not mine or refining production. Transit hubs and re-exports show up; domestic use doesn't.
 - Value based, so price swings move the shares.
 - "basket" codes contain other materials.
-- Recent years are missing reporters (`incomplete` column, red dots). Missing exporters also never show as zero, they just vanish.
-- HS codes were only partly verified online (nickel, antimony, tungsten, copper, cobalt ore, rare earth metals not confirmed). Check them against the WCO HS 2022 list, including 2017->2022 changes.
+- Recent years are missing reporters (flagged on the charts). Missing exporters also never show as zero, they just vanish, so a major producer that doesn't report is left out of export shares.
+- HS codes and policy event dates haven't been checked against official sources. Check them against the WCO HS 2022 list, including 2017->2022 changes.
 - Gallium/germanium is HS 811292, a mixed basket whose contents changed in HS 2022. It is not a gallium or germanium figure.
