@@ -2,7 +2,7 @@
 import json,os,time,urllib.parse,urllib.error
 import pandas as pd
 from minerals import MINERALS
-from fetch import get_json,CACHE
+from fetch import get_json,save,CACHE
 from pull import OUT,YEARS
 URL="https://comtradeapi.un.org/data/v1/get/C/A/HS"
 CAP=100000
@@ -15,7 +15,7 @@ def fetch_trade(code,year,key):
     res=get_json(f"{URL}?{q}",headers={"Ocp-Apim-Subscription-Key":key})
     if res.get("error"): raise RuntimeError(res["error"])
     rows=[[r["flowCode"],int(r["reporterCode"]),int(r["partnerCode"]),float(r.get("primaryValue") or 0),float(r.get("netWgt") or 0)] for r in res.get("data") or []]
-    if rows: path.write_text(json.dumps(rows))
+    if rows: save(path,json.dumps(rows))
     time.sleep(1.5)
     return rows
 

@@ -5,7 +5,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 from minerals import MINERALS
-from fetch import get_json,CACHE
+from fetch import get_json,save,CACHE
 from analyze import CHINA,with_gaps
 import usgs
 from events import events_for,position
@@ -32,7 +32,7 @@ def countries():
     CACHE.mkdir(parents=True,exist_ok=True)
     if not path.exists():
         res=get_json("https://comtradeapi.un.org/files/v1/app/reference/partnerAreas.json")
-        path.write_text(json.dumps(res))
+        save(path,json.dumps(res))
     names,iso={},{}
     for r in json.loads(path.read_text())["results"]:
         low={k.lower():v for k,v in r.items()}
@@ -118,14 +118,17 @@ with st.sidebar:
             help="Importers' reports catch exporters that don't report. Exporters' reports are their own declared figures.")
     if basis=="Importers" and not weight: shares,summary=mirrored((OUT/"trade.csv").stat().st_mtime)
     ys=sorted(shares[shares["mineral"]==m]["year"].unique())
-    if not ys:
-        st.warning("No complete data for this mineral.")
-        st.stop()
     full=shares[(shares["mineral"]==m)&~shares["incomplete"]]["year"]
-    y=st.select_slider("Year",ys,value=full.max() if len(full) else ys[-1])
+    y=st.select_slider("Year",ys,value=full.max() if len(full) else ys[-1]) if ys else None
     if MINERALS[m]["basket"]: st.info("Basket code: also contains other materials, so read it as a rough guide.")
     if m=="gallium_germanium_mixed": st.info("HS 811292 mixes gallium and germanium with other metals. Its contents changed in 2022.")
     st.caption(f"Source: UN Comtrade, {"net weight" if weight else "trade value in USD"}, export shares from {basis.lower()}' reports. Trade shares, not mine or refinery production.")
+
+#stop in the main area, not the sidebar, so the page explains itself instead of going blank
+if y is None:
+    if weight: st.info(f"{label(m)} has no year where weights cover at least 90% of import value. Switch Measure to Value (USD) in the sidebar.")
+    else: st.info(f"No complete data for {label(m)}.")
+    st.stop()
 
 bad_x=bool(shares[(shares["mineral"]==m)&(shares["year"]==y)]["incomplete"].any())
 t=None
