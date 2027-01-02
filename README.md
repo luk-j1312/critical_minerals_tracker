@@ -7,7 +7,7 @@ Who controls trade in critical minerals? An interactive dashboard built on UN Co
 - China dependence by importer, and a simple export disruption simulator
 - Mine/refinery production vs export concentration
 - Risk ranking across minerals and a concentration heatmap
-- Switches for value or net weight, and for importers' or exporters' reports
+- Switches for value or net weight, and for importers' or exporters' reports (under Advanced in the sidebar)
 
 ## Setup
     pip install -r requirements.txt

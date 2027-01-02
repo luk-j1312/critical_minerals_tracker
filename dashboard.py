@@ -104,29 +104,30 @@ NAMES,ISO=countries()
 
 with st.sidebar:
     m=st.selectbox("Mineral",list(MINERALS),format_func=label)
-    basis,weight,raw="Exporters",False,trade
-    if trade is not None and "weight" in trade.columns:
-        weight=st.radio("Measure",["Value","Weight"],format_func=lambda v:"Value (USD)" if v=="Value" else "Net weight",
-            help="Weight takes price swings out, but some importers don't report it.")=="Weight"
-    if weight:
-        basis="Importers"
-        trade,shares,summary,cov,odd=by_weight((OUT/"trade.csv").stat().st_mtime)
-        dropped=cov[(cov["mineral"]==m)&(cov["coverage"]<0.9)]["year"]
-        st.caption("Weight always uses importers' reports."+(f" Left out for too few weights: {', '.join(map(str,dropped))}." if len(dropped) else ""))
-    elif trade is not None:
-        basis=st.radio("Export shares based on",["Importers","Exporters"],format_func=lambda b:f"{b}' reports",
-            help="Importers' reports catch exporters that don't report. Exporters' reports are their own declared figures.")
-    if basis=="Importers" and not weight: shares,summary=mirrored((OUT/"trade.csv").stat().st_mtime)
+    with st.expander("Advanced"):
+        basis,weight,raw="Exporters",False,trade
+        if trade is not None and "weight" in trade.columns:
+            weight=st.radio("Measure",["Value","Weight"],format_func=lambda v:"Value (USD)" if v=="Value" else "Net weight",
+                help="Weight takes price swings out, but some importers don't report it.")=="Weight"
+        if weight:
+            basis="Importers"
+            trade,shares,summary,cov,odd=by_weight((OUT/"trade.csv").stat().st_mtime)
+            dropped=cov[(cov["mineral"]==m)&(cov["coverage"]<0.9)]["year"]
+            st.caption("Weight always uses importers' reports."+(f" Left out for too few weights: {', '.join(map(str,dropped))}." if len(dropped) else ""))
+        elif trade is not None:
+            basis=st.radio("Export shares based on",["Importers","Exporters"],format_func=lambda b:f"{b}' reports",
+                help="Importers' reports catch exporters that don't report. Exporters' reports are their own declared figures.")
+        if basis=="Importers" and not weight: shares,summary=mirrored((OUT/"trade.csv").stat().st_mtime)
     ys=sorted(shares[shares["mineral"]==m]["year"].unique())
     full=shares[(shares["mineral"]==m)&~shares["incomplete"]]["year"]
     y=st.select_slider("Year",ys,value=full.max() if len(full) else ys[-1]) if ys else None
     if MINERALS[m]["basket"]: st.info("Basket code: also contains other materials, so read it as a rough guide.")
     if m=="gallium_germanium_mixed": st.info("HS 811292 mixes gallium and germanium with other metals. Its contents changed in 2022.")
-    st.caption(f"Source: UN Comtrade, {"net weight" if weight else "trade value in USD"}, export shares from {basis.lower()}' reports. Trade shares, not mine or refinery production.")
+    st.caption(f"Source: UN Comtrade, {'net weight' if weight else 'trade value in USD'}, export shares from {basis.lower()}' reports. Trade shares, not mine or refinery production.")
 
 #stop in the main area, not the sidebar, so the page explains itself instead of going blank
 if y is None:
-    if weight: st.info(f"{label(m)} has no year where weights cover at least 90% of import value. Switch Measure to Value (USD) in the sidebar.")
+    if weight: st.info(f"{label(m)} has no year where weights cover at least 90% of import value. Switch Measure to Value (USD) under Advanced in the sidebar.")
     else: st.info(f"No complete data for {label(m)}.")
     st.stop()
 
@@ -176,10 +177,10 @@ with tab_over:
     fig.update_layout(title=f"Export share over time, top 5 exporters of {y}",height=420,yaxis=dict(tickformat=".0%",title="export share",rangemode="tozero"),xaxis=dict(dtick=1))
     st.plotly_chart(fig,alt=f"Export share over time for {label(m)}")
     event_key(m)
-    st.subheader("Caveats")
     late=[str(k) for k in s[s["incomplete"]].index]
     late_m=[] if trade is None else [str(k) for k,v in n.items() if v<0.8*n.max()]
-    st.markdown(f"""
+    with st.expander("Caveats"):
+        st.markdown(f"""
 - **Incomplete years for this mineral:** export shares: {", ".join(late) or "none flagged"}; import data: {", ".join(late_m) or "none flagged"}. The flag is a rough rule (under 80% of the most reporters in any year), so an unflagged year can still have gaps.
 - **Trade, not production:** shares are of export or import value in USD, or of net weight if selected. Domestic use is invisible, re-exports and transit hubs are included, and price swings move shares.
 - **Who reported:** with importers' reports (the default), sales to countries that didn't report are missing, and values include shipping and insurance, so the seller's figure is usually lower. With exporters' reports, a producer that didn't report is left out completely. Missing is never the same as zero.
