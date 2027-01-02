@@ -25,6 +25,15 @@ def risk_rank(summary,year,china_weight=0.5):
     d["score"]=(1-china_weight)*d["hhi"]/100+china_weight*d["china_share"]*100
     return d.sort_values("score",ascending=False).reset_index(drop=True)
 
+def spread(values,gap):
+    #nudges label heights up until each is at least gap from the one below. keeps the input order
+    out=list(values)
+    last=None
+    for i in sorted(range(len(out)),key=lambda i:out[i]):
+        if last is not None: out[i]=max(out[i],last+gap)
+        last=out[i]
+    return out
+
 def summarize(df):
     #one row per mineral-year. HHI on 0-10000 scale from export value shares
     out=[]

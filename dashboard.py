@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from minerals import MINERALS
 from fetch import get_json,save,CACHE
-from analyze import CHINA,with_gaps,risk_rank
+from analyze import CHINA,with_gaps,risk_rank,spread
 import usgs
 from events import events_for,position
 from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage,mirror,weighted,suspect
@@ -73,6 +73,26 @@ def dark(fig):
     fig.update_yaxes(gridcolor="#4a4f57",zerolinecolor="#777")
     fig.update_traces(line_width=3,marker=dict(size=8,line=dict(color="#ddd",width=1)))
     fig.update_annotations(font_color="#ddd")
+
+SYMBOLS=["circle","square","diamond","triangle-up","x","star","cross","triangle-down","pentagon","hourglass"]
+DASHES=["solid","dash","dot","dashdot","longdash","longdashdot"]
+
+def identify(fig,years):
+    #colours alone can look alike, so each line also gets its own marker shape and its name at the end
+    ends=[]
+    for i,tr in enumerate(fig.data):
+        tr.marker.symbol=SYMBOLS[i%len(SYMBOLS)]
+        tr.marker.size=10
+        seen=[(x,v) for x,v in zip(tr.x,tr.y) if pd.notna(v)]
+        if seen: ends.append((*seen[-1],tr.name,tr.line.color))
+    if not ends: return
+    top=max(v for tr in fig.data for v in tr.y if pd.notna(v))
+    heights=spread([e[1] for e in ends],0.065*top)
+    for (x,v,text,col),h in zip(ends,heights):
+        fig.add_annotation(x=x,y=v,ax=x+0.4,ay=h,axref="x",ayref="y",text=text,xanchor="left",showarrow=True,arrowhead=0,
+            arrowwidth=1.5,arrowcolor=col,standoff=7,font=dict(color="#eee",size=12))
+    #room on the right for the names
+    fig.update_xaxes(range=[min(years)-0.4,max(years)+2.3],tickvals=list(years))
 
 def mark(fig,m):
     for i,(yy,mm,_) in enumerate(events_for(m),1):
@@ -175,6 +195,7 @@ with tab_over:
     mark(fig,m)
     dark(fig)
     fig.update_layout(title=f"Export share over time, top 5 exporters of {y}",height=420,yaxis=dict(tickformat=".0%",title="export share",rangemode="tozero"),xaxis=dict(dtick=1))
+    identify(fig,s.index if t is None else n.index)
     st.plotly_chart(fig,alt=f"Export share over time for {label(m)}")
     event_key(m)
     late=[str(k) for k in s[s["incomplete"]].index]
@@ -220,12 +241,20 @@ with tab_route:
         k=st.slider("Number of routes",5,30,15)
         top=r.head(k).assign(a=lambda d:d["exporter"].map(name),b=lambda d:d["importer"].map(name))
         fig=go.Figure()
+        dash={e:DASHES[i%len(DASHES)] for i,e in enumerate(dict.fromkeys(top["a"]))}
+        listed=set()
         for row in top.itertuples():
+            #pale colours get a solid dark band behind them, so their dashes read on the grey land
+            r_,g_,b_=bytes.fromhex(color(row.a)[1:])
+            if 0.299*r_+0.587*g_+0.114*b_>150:
+                fig.add_trace(go.Scattergeo(locations=[ISO.get(row.exporter),ISO.get(row.importer)],mode="lines",legendgroup=row.a,showlegend=False,hoverinfo="skip",
+                    line=dict(width=4+9*row.value/top["value"].max(),color="#333")))
             fig.add_trace(go.Scattergeo(locations=[ISO.get(row.exporter),ISO.get(row.importer)],mode="lines+markers+text",text=[row.a,row.b],
-                textposition="top center",textfont=dict(color="#000",size=13),line=dict(width=1+9*row.value/top["value"].max(),color=color(row.a)),
-                opacity=0.7,marker=dict(size=5,color="#333"),hovertemplate=f"{row.a} to {row.b}: "+(f"{row.value/1e3:,.0f} t" if weight else f"${row.value/1e6:,.1f}m")+"<extra></extra>",showlegend=False))
+                textposition="top center",textfont=dict(color="#000",size=13),line=dict(width=2+9*row.value/top["value"].max(),color=color(row.a),dash=dash[row.a]),name=row.a,legendgroup=row.a,
+                opacity=0.95,marker=dict(size=5,color="#333"),hovertemplate=f"{row.a} to {row.b}: "+(f"{row.value/1e3:,.0f} t" if weight else f"${row.value/1e6:,.1f}m")+"<extra></extra>",showlegend=row.a not in listed))
+            listed.add(row.a)
         fig.update_geos(projection_type="natural earth",showcountries=True,countrycolor="#bbb",showland=True,landcolor="#cfd4da")
-        fig.update_layout(title=f"Largest routes, {y}. Coloured by exporter. Thicker = more {'weight' if weight else 'value'}",height=520,margin=dict(l=0,r=0,t=40,b=0))
+        fig.update_layout(title=f"Largest routes, {y}. Colour and line pattern = exporter. Thicker ~ more {'weight' if weight else 'value'}",height=600,margin=dict(l=0,r=0,t=40,b=80),legend=dict(title="Exporter",orientation="h",y=-0.06,yanchor="top",itemwidth=60,bgcolor="#a9afb7",font=dict(color="#000"),title_font=dict(color="#000")))
         st.plotly_chart(fig,alt="Map of the largest trade routes")
         hidden=[f"{v.a} to {v.b}" for v in top.itertuples() if not (ISO.get(v.exporter) and ISO.get(v.importer))]
         if hidden: st.caption(f"Not on the map (no location): {', '.join(hidden)}. They are still in the chart below.")
@@ -249,6 +278,7 @@ with tab_china:
         mark(fig,m)
         dark(fig)
         fig.update_layout(title="China's share of each importer's imports",height=420,yaxis=dict(tickformat=".0%",title="share from China",rangemode="tozero"),xaxis=dict(dtick=1))
+        identify(fig,n.index)
         st.plotly_chart(fig,alt="China share of imports over time")
         st.caption("A gap in a line means that importer did not report that year.")
         event_key(m)
