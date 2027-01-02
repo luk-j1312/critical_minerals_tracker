@@ -1,5 +1,5 @@
 import unittest
-from analyze import to_frame,summarize,shares,with_gaps,risk_rank,spread
+from analyze import to_frame,summarize,shares,with_gaps,risk_rank,spread,label_layout
 
 def rows(d): return [{"reporterCode":k,"primaryValue":v} for k,v in d.items()]
 
@@ -35,6 +35,13 @@ class T(unittest.TestCase):
         self.assertEqual(spread([10,2,3],2),[10,2,4])
         self.assertEqual(spread([5,5,5],1),[5,6,7])
         self.assertEqual(spread([],1),[])
+    def test_label_layout(self):
+        for values in ([0.9,0.5],[0.9]*5,[i/100 for i in range(60)],[0,0,0]):
+            height,top,ys=label_layout(values)
+            self.assertLess(max(ys),top)
+            s=sorted(ys)
+            self.assertTrue(all(b-a>=top*17/(height-100) for a,b in zip(s,s[1:])))
+        self.assertGreater(label_layout([0.5]*60)[0],420)
     def test_gaps(self):
         import pandas as pd
         d=pd.DataFrame({"year":[2017,2019],"country":["A","A"],"share":[0.2,0.4]})

@@ -34,6 +34,16 @@ def spread(values,gap):
         last=out[i]
     return out
 
+def label_layout(values,line_px=18,base=420):
+    #chart height, y-axis top and label heights such that every end label stays inside the chart
+    height=max(base,100+20*len(values))
+    top=ceiling=max(max(values),0.01)*1.08
+    for _ in range(30):
+        gap=ceiling*line_px/(height-100)
+        heights=spread(values,gap)
+        ceiling=max(top,max(heights)+gap)
+    return height,ceiling,spread(values,ceiling*line_px/(height-100))
+
 def summarize(df):
     #one row per mineral-year. HHI on 0-10000 scale from export value shares
     out=[]

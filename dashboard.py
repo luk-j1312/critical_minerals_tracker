@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from minerals import MINERALS
 from fetch import get_json,save,CACHE
-from analyze import CHINA,with_gaps,risk_rank,spread
+from analyze import CHINA,with_gaps,risk_rank,label_layout
 import usgs
 from events import events_for,position
 from trade import routes,supply,dependence,disrupt,import_shares,unreported,export_coverage,mirror,weighted,suspect
@@ -86,8 +86,11 @@ def identify(fig,years):
         seen=[(x,v) for x,v in zip(tr.x,tr.y) if pd.notna(v)]
         if seen: ends.append((*seen[-1],tr.name,tr.line.color))
     if not ends: return
-    top=max(v for tr in fig.data for v in tr.y if pd.notna(v))
-    heights=spread([e[1] for e in ends],0.065*top)
+    height,ceiling,heights=label_layout([e[1] for e in ends])
+    #the tallest line might end lower than it peaks
+    ceiling=max(ceiling,1.08*max(v for tr in fig.data for v in tr.y if pd.notna(v)))
+    fig.update_layout(height=height)
+    fig.update_yaxes(range=[-0.02*ceiling,ceiling])
     for (x,v,text,col),h in zip(ends,heights):
         fig.add_annotation(x=x,y=v,ax=x+0.4,ay=h,axref="x",ayref="y",text=text,xanchor="left",showarrow=True,arrowhead=0,
             arrowwidth=1.5,arrowcolor=col,standoff=7,font=dict(color="#eee",size=12))
